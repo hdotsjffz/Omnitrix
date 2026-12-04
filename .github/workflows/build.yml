@@ -1,0 +1,61 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.2.1
+
+      - name: Make texture if missing
+        run: |
+          python3 - <<'PY'
+          import os, zlib, struct
+          p = 'src/main/resources/assets/omnitrix/textures/item/omnitrix.png'
+          if not os.path.exists(p):
+              os.makedirs(os.path.dirname(p), exist_ok=True)
+              W = H = 16
+              T = (0, 0, 0, 0)
+              BLK = (30, 30, 34, 255); GRY = (70, 72, 78, 255)
+              GRN = (80, 255, 60, 255); DG = (30, 150, 30, 255); WHT = (235, 235, 235, 255)
+              px = [[T] * W for _ in range(H)]
+              for y in range(H):
+                  for x in range(W):
+                      d = ((x - 7.5) ** 2 + (y - 7.5) ** 2) ** 0.5
+                      if d <= 7.4: px[y][x] = BLK
+                      if d <= 6.2: px[y][x] = GRY
+                      if d <= 5.2: px[y][x] = DG
+              for y in range(4, 12):
+                  half = (3 - (y - 4)) if y < 8 else (3 - (11 - y))
+                  half = max(0, min(3, half))
+                  for x in range(8 - half - 1, 8 + half):
+                      px[y][x] = GRN
+              for x in range(5, 11):
+                  px[3][x] = GRN; px[12][x] = GRN
+              px[7][7] = px[7][8] = px[8][7] = px[8][8] = WHT
+              raw = b''.join(b'\x00' + b''.join(bytes(c) for c in row) for row in px)
+              def ch(t, d):
+                  c = struct.pack('>I', len(d)) + t + d
+                  return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+              png = b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 6, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b'')
+              open(p, 'wb').write(png)
+          PY
+
+      - name: Build
+        run: gradle build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omnitrix-mod
+          path: build/libs/*.jar
